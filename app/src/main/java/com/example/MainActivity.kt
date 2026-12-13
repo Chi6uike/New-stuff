@@ -4,6 +4,18 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -19,7 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -122,7 +136,35 @@ fun MaterialCapsuleRoot(viewModel: CapsuleViewModel = viewModel()) {
                 NavHost(
                     navController = navController,
                     startDestination = ROUTE_HOME,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    enterTransition = {
+                        val isTopLevel = (initialState.destination.route == ROUTE_HOME || initialState.destination.route == ROUTE_SETTINGS) &&
+                            (targetState.destination.route == ROUTE_HOME || targetState.destination.route == ROUTE_SETTINGS)
+                        if (isTopLevel) {
+                            fadeIn(tween(220, easing = FastOutSlowInEasing))
+                        } else {
+                            slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { (it * 0.2f).toInt() } +
+                                fadeIn(tween(240, easing = FastOutSlowInEasing))
+                        }
+                    },
+                    exitTransition = {
+                        val isTopLevel = (initialState.destination.route == ROUTE_HOME || initialState.destination.route == ROUTE_SETTINGS) &&
+                            (targetState.destination.route == ROUTE_HOME || targetState.destination.route == ROUTE_SETTINGS)
+                        if (isTopLevel) {
+                            fadeOut(tween(180, easing = FastOutLinearInEasing))
+                        } else {
+                            slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { (-it * 0.12f).toInt() } +
+                                fadeOut(tween(200, easing = FastOutLinearInEasing))
+                        }
+                    },
+                    popEnterTransition = {
+                        slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { (-it * 0.12f).toInt() } +
+                            fadeIn(tween(240, easing = FastOutSlowInEasing))
+                    },
+                    popExitTransition = {
+                        slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { (it * 0.2f).toInt() } +
+                            fadeOut(tween(200, easing = FastOutLinearInEasing))
+                    }
                 ) {
                     composable(ROUTE_HOME) {
                         HomeScreen(
@@ -277,7 +319,16 @@ fun MaterialCapsuleRoot(viewModel: CapsuleViewModel = viewModel()) {
                 }
 
                 // Bottom floating navigation pill shown on the two main tabs
-                if (currentRoute == ROUTE_HOME || currentRoute == ROUTE_SETTINGS) {
+                AnimatedVisibility(
+                    visible = currentRoute == ROUTE_HOME || currentRoute == ROUTE_SETTINGS,
+                    enter = slideInVertically(
+                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 460f)
+                    ) { it } + fadeIn(tween(200)),
+                    exit = slideOutVertically(
+                        animationSpec = tween(180, easing = FastOutLinearInEasing)
+                    ) { it } + fadeOut(tween(150)),
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                ) {
                     FloatingBottomNavPill(
                         selectedTab = if (currentRoute == ROUTE_HOME) 0 else 1,
                         onSelectTab = { tab ->
@@ -289,8 +340,7 @@ fun MaterialCapsuleRoot(viewModel: CapsuleViewModel = viewModel()) {
                                     restoreState = true
                                 }
                             }
-                        },
-                        modifier = Modifier.align(Alignment.BottomCenter)
+                        }
                     )
                 }
 
@@ -301,7 +351,21 @@ fun MaterialCapsuleRoot(viewModel: CapsuleViewModel = viewModel()) {
                         MiniCapsuleDirection.LEFT -> Alignment.TopStart
                         MiniCapsuleDirection.RIGHT -> Alignment.TopEnd
                     }
-                    val topExtra = if (settings.geometry.mode == CapsuleMode.INDEPENDENT) 24.dp else 0.dp
+                    val topExtra by animateDpAsState(
+                        targetValue = if (settings.geometry.mode == CapsuleMode.INDEPENDENT) 24.dp else 0.dp,
+                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 440f),
+                        label = "in_app_top_extra"
+                    )
+                    val xOff by animateDpAsState(
+                        targetValue = settings.geometry.xOffsetDp.dp,
+                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 460f),
+                        label = "in_app_x_offset"
+                    )
+                    val yOff by animateDpAsState(
+                        targetValue = settings.geometry.yOffsetDp.dp,
+                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 460f),
+                        label = "in_app_y_offset"
+                    )
                     Box(
                         modifier = Modifier
                             .align(alignment)
@@ -309,10 +373,12 @@ fun MaterialCapsuleRoot(viewModel: CapsuleViewModel = viewModel()) {
                                 if (currentRoute == ROUTE_SETUP_CAPSULE) Modifier else Modifier.statusBarsPadding()
                             )
                             .padding(top = topExtra)
-                            .offset(
-                                x = settings.geometry.xOffsetDp.dp,
-                                y = settings.geometry.yOffsetDp.dp
-                            )
+                            .offset {
+                                IntOffset(
+                                    x = xOff.toPx().roundToInt(),
+                                    y = yOff.toPx().roundToInt()
+                                )
+                            }
                     ) {
                         MaterialCapsuleOverlayView(
                             settings = settings,

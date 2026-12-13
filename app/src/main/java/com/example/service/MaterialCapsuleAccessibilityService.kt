@@ -23,6 +23,8 @@ import android.view.Gravity
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
@@ -344,7 +346,12 @@ class MaterialCapsuleAccessibilityService : AccessibilityService(),
                     dynamicColor = settings.dynamicColor
                 ) {
                     if (settings.overlayMasterEnabled) {
-                        val topDeadZone = if (settings.geometry.mode == CapsuleMode.PART_OF_CAMERA) 0.dp else 28.dp
+                        val targetDeadZone = if (settings.geometry.mode == CapsuleMode.PART_OF_CAMERA) 0.dp else 28.dp
+                        val topDeadZone by animateDpAsState(
+                            targetValue = targetDeadZone,
+                            animationSpec = spring(dampingRatio = 0.86f, stiffness = 440f),
+                            label = "service_dead_zone"
+                        )
                         Box(
                             modifier = Modifier.padding(top = topDeadZone),
                             contentAlignment = Alignment.TopCenter
@@ -390,14 +397,19 @@ class MaterialCapsuleAccessibilityService : AccessibilityService(),
     private fun updateOverlayPosition(settings: CapsuleSettings) {
         val params = layoutParams ?: return
         val view = overlayView ?: return
-        params.gravity = when (settings.geometry.direction) {
+        val newGravity = when (settings.geometry.direction) {
             MiniCapsuleDirection.CENTER -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
             MiniCapsuleDirection.LEFT -> Gravity.TOP or Gravity.START
             MiniCapsuleDirection.RIGHT -> Gravity.TOP or Gravity.END
         }
-        params.x = dpToPx(settings.geometry.xOffsetDp)
-        params.y = dpToPx(settings.geometry.yOffsetDp)
-        runCatching { windowManager?.updateViewLayout(view, params) }
+        val newX = dpToPx(settings.geometry.xOffsetDp)
+        val newY = dpToPx(settings.geometry.yOffsetDp)
+        if (params.gravity != newGravity || params.x != newX || params.y != newY) {
+            params.gravity = newGravity
+            params.x = newX
+            params.y = newY
+            runCatching { windowManager?.updateViewLayout(view, params) }
+        }
     }
 
     private fun registerSystemReceivers() {

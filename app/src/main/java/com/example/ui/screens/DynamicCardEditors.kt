@@ -1,5 +1,17 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -70,6 +82,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.CapsuleShapeType
@@ -193,60 +206,82 @@ fun PlayerControlScreen(
                             )
                     ) {
                         Box(
-                            modifier = Modifier.padding(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (editorModeTab == 1) {
-                                // Collapsed pill preview
-                                val leftPalette = resolvePalette(config.collapsedColorLeftId)
-                                val rightPalette = resolvePalette(config.collapsedColorRightId)
-                                Row(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(Color(0xFF14161B))
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(42.dp)
-                                ) {
-                                    Box(
+                            AnimatedContent(
+                                targetState = editorModeTab == 1,
+                                contentAlignment = Alignment.Center,
+                                transitionSpec = {
+                                    val enter = fadeIn(tween(200, delayMillis = 40, easing = FastOutSlowInEasing)) +
+                                        scaleIn(initialScale = 0.92f, animationSpec = spring(0.86f, 460f))
+                                    val exit = fadeOut(tween(130, easing = FastOutLinearInEasing)) +
+                                        scaleOut(targetScale = 0.92f, animationSpec = tween(140))
+                                    (enter togetherWith exit).using(
+                                        SizeTransform(clip = true) { _, _ ->
+                                            spring(
+                                                dampingRatio = 0.86f,
+                                                stiffness = 460f,
+                                                visibilityThreshold = IntSize.VisibilityThreshold
+                                            )
+                                        }
+                                    )
+                                },
+                                label = "player_preview_mode"
+                            ) { collapsedPreview ->
+                                if (collapsedPreview) {
+                                    val leftPalette = resolvePalette(config.collapsedColorLeftId)
+                                    val rightPalette = resolvePalette(config.collapsedColorRightId)
+                                    Row(
                                         modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(config.collapsedAlbumShape.toComposeShape())
-                                            .background(Color(leftPalette.primaryArgb).copy(alpha = 0.25f)),
-                                        contentAlignment = Alignment.Center
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF14161B))
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(42.dp)
                                     ) {
-                                        Icon(
-                                            Icons.Rounded.MusicNote,
-                                            contentDescription = null,
-                                            tint = Color(leftPalette.primaryArgb),
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(config.collapsedAlbumShape.toComposeShape())
+                                                .background(Color(leftPalette.primaryArgb).copy(alpha = 0.25f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.MusicNote,
+                                                contentDescription = null,
+                                                tint = Color(leftPalette.primaryArgb),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(config.collapsedPlayerIconShape.toComposeShape())
+                                                .background(Color(rightPalette.primaryArgb).copy(alpha = 0.25f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = if (config.collapsedRightIcon == CollapsedRightIcon.WAVEFORM) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
+                                                contentDescription = null,
+                                                tint = Color(rightPalette.primaryArgb),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
                                     }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(config.collapsedPlayerIconShape.toComposeShape())
-                                            .background(Color(rightPalette.primaryArgb).copy(alpha = 0.25f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = if (config.collapsedRightIcon == CollapsedRightIcon.WAVEFORM) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
-                                            contentDescription = null,
-                                            tint = Color(rightPalette.primaryArgb),
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
+                                } else {
+                                    ExpandedPlayerCard(
+                                        media = previewMedia,
+                                        config = config,
+                                        onPlayPause = onDemoMedia,
+                                        onPrev = {},
+                                        onNext = {},
+                                        onSeek = {},
+                                        onOpenApp = {}
+                                    )
                                 }
-                            } else {
-                                ExpandedPlayerCard(
-                                    media = previewMedia,
-                                    config = config,
-                                    onPlayPause = onDemoMedia,
-                                    onPrev = {},
-                                    onNext = {},
-                                    onSeek = {},
-                                    onOpenApp = {}
-                                )
                             }
                         }
                     }

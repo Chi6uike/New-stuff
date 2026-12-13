@@ -2,17 +2,31 @@ package com.example.ui.components
 
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -73,6 +87,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -86,6 +101,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -95,6 +111,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
@@ -123,6 +140,7 @@ import com.example.service.LiveBatteryState
 import com.example.service.LiveMediaState
 import com.example.service.LiveProgressState
 import com.example.service.LiveTimerState
+import com.example.model.MiniCapsuleDirection
 import com.example.service.MiniEventBanner
 import com.example.service.SystemActionExecutor
 import kotlin.math.PI
@@ -168,6 +186,13 @@ fun buildActiveCapsulePages(
     return pages
 }
 
+private enum class CapsuleStage {
+    IDLE,
+    MINI_EVENT,
+    COLLAPSED,
+    EXPANDED
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MaterialCapsuleOverlayView(
@@ -197,25 +222,61 @@ fun MaterialCapsuleOverlayView(
     }
     val safeIndex = if (pages.isEmpty()) 0 else activePageIndex.coerceIn(0, pages.lastIndex)
     val currentPage = pages.getOrNull(safeIndex)
+    var lastRenderedPage by remember { mutableStateOf(currentPage) }
+    if (currentPage != null) {
+        lastRenderedPage = currentPage
+    }
+    var lastMiniEvent by remember { mutableStateOf(miniEvent) }
+    if (miniEvent != null) {
+        lastMiniEvent = miniEvent
+    }
     val capsuleBg = Color(settings.geometry.backgroundArgb)
-    val cornerRadius = settings.geometry.screenCornerRadiusDp.coerceIn(16f, 44f).dp
+    val expandedCornerRadius = settings.geometry.screenCornerRadiusDp.coerceIn(16f, 44f).dp
+    val pillCornerRadius = ((settings.geometry.heightDp.coerceAtLeast(34f) / 2f) + 4f).dp
+
+    val stage = when {
+        miniEvent != null -> CapsuleStage.MINI_EVENT
+        isExpanded && currentPage != null -> CapsuleStage.EXPANDED
+        currentPage != null -> CapsuleStage.COLLAPSED
+        else -> CapsuleStage.IDLE
+    }
+
+    val anchorAlignment = when (settings.geometry.direction) {
+        MiniCapsuleDirection.CENTER -> Alignment.TopCenter
+        MiniCapsuleDirection.LEFT -> Alignment.TopStart
+        MiniCapsuleDirection.RIGHT -> Alignment.TopEnd
+    }
+    val scaleOrigin = when (settings.geometry.direction) {
+        MiniCapsuleDirection.CENTER -> TransformOrigin(0.5f, 0f)
+        MiniCapsuleDirection.LEFT -> TransformOrigin(0f, 0f)
+        MiniCapsuleDirection.RIGHT -> TransformOrigin(1f, 0f)
+    }
+
+    val stageTransition = updateTransition(targetState = stage, label = "capsule_stage")
+    val animatedCorner by stageTransition.animateDp(
+        transitionSpec = {
+            spring(
+                dampingRatio = 0.86f,
+                stiffness = 460f,
+                visibilityThreshold = Dp.VisibilityThreshold
+            )
+        },
+        label = "capsule_corner"
+    ) { targetStage ->
+        if (targetStage == CapsuleStage.EXPANDED) expandedCornerRadius else pillCornerRadius
+    }
 
     var dragAccumulated by remember { mutableFloatStateOf(0f) }
+    var swipeDirection by remember { mutableIntStateOf(1) }
 
     Box(
         modifier = modifier
-            .animateContentSize(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
-            .clip(RoundedCornerShape(if (isExpanded) cornerRadius else 50.dp))
+            .clip(RoundedCornerShape(animatedCorner))
             .background(capsuleBg)
             .border(
                 width = 0.75.dp,
                 color = Color.White.copy(alpha = 0.14f),
-                shape = RoundedCornerShape(if (isExpanded) cornerRadius else 50.dp)
+                shape = RoundedCornerShape(animatedCorner)
             )
             .pointerInput(pages.size, safeIndex, isExpanded) {
                 detectHorizontalDragGestures(
@@ -226,8 +287,10 @@ fun MaterialCapsuleOverlayView(
                     onDragEnd = {
                         if (pages.size > 1) {
                             if (dragAccumulated < -48f) {
+                                swipeDirection = 1
                                 onPageChange((safeIndex + 1) % pages.size)
                             } else if (dragAccumulated > 48f) {
+                                swipeDirection = -1
                                 onPageChange((safeIndex - 1 + pages.size) % pages.size)
                             }
                         }
@@ -249,177 +312,264 @@ fun MaterialCapsuleOverlayView(
                     onLongPress()
                 }
             ),
-        contentAlignment = Alignment.Center
+        contentAlignment = anchorAlignment
     ) {
-        when {
-            miniEvent != null -> {
-                MiniEventCapsulePill(
-                    banner = miniEvent,
-                    minWidth = settings.geometry.widthDp.dp.coerceAtLeast(160.dp),
-                    minHeight = settings.geometry.heightDp.dp.coerceAtLeast(34.dp)
+        stageTransition.AnimatedContent(
+            contentAlignment = anchorAlignment,
+            transitionSpec = {
+                val enter = fadeIn(
+                    animationSpec = tween(
+                        durationMillis = 200,
+                        delayMillis = 45,
+                        easing = FastOutSlowInEasing
+                    )
+                ) + scaleIn(
+                    initialScale = 0.90f,
+                    transformOrigin = scaleOrigin,
+                    animationSpec = spring(
+                        dampingRatio = 0.86f,
+                        stiffness = 460f
+                    )
+                )
+                val exit = fadeOut(
+                    animationSpec = tween(
+                        durationMillis = 120,
+                        easing = FastOutLinearInEasing
+                    )
+                ) + scaleOut(
+                    targetScale = 0.92f,
+                    transformOrigin = scaleOrigin,
+                    animationSpec = tween(
+                        durationMillis = 140,
+                        easing = FastOutLinearInEasing
+                    )
+                )
+                (enter togetherWith exit).using(
+                    SizeTransform(clip = true) { _, _ ->
+                        spring(
+                            dampingRatio = 0.86f,
+                            stiffness = 460f,
+                            visibilityThreshold = IntSize.VisibilityThreshold
+                        )
+                    }
                 )
             }
-
-            isExpanded && currentPage != null -> {
-                Column(
-                    modifier = Modifier
-                        .widthIn(min = 300.dp, max = 380.dp)
-                        .padding(12.dp)
-                ) {
-                    if (pages.size > 1) {
-                        Row(
+        ) { targetStage ->
+            when (targetStage) {
+                CapsuleStage.MINI_EVENT -> {
+                    val activeMini = miniEvent ?: lastMiniEvent
+                    if (activeMini != null) {
+                        MiniEventCapsulePill(
+                            banner = activeMini,
+                            minWidth = settings.geometry.widthDp.dp.coerceAtLeast(160.dp),
+                            minHeight = settings.geometry.heightDp.dp.coerceAtLeast(34.dp)
+                        )
+                    } else {
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 8.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            pages.forEachIndexed { idx, _ ->
-                                val selected = idx == safeIndex
-                                Box(
-                                    modifier = Modifier
-                                        .padding(horizontal = 3.dp)
-                                        .height(4.dp)
-                                        .width(if (selected) 18.dp else 6.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (selected) Color.White else Color.White.copy(alpha = 0.3f)
-                                        )
-                                        .clickable { onPageChange(idx) }
-                                )
-                            }
-                        }
+                                .width(settings.geometry.widthDp.dp)
+                                .height(settings.geometry.heightDp.dp)
+                        )
                     }
+                }
 
-                    AnimatedContent(
-                        targetState = currentPage,
-                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(150)) },
-                        label = "expanded_capsule_page"
-                    ) { page ->
-                        when (page.slot) {
-                            CapsuleActiveSlot.MEDIA -> {
-                                ExpandedPlayerCard(
-                                    media = media,
-                                    config = settings.dynamicCards.playerControl,
-                                    onPlayPause = {
-                                        SystemActionExecutor.vibrateLight(context, settings.dynamicCards.playerControl.vibration)
-                                        CapsuleRuntimeBus.mediaTransportCallback?.playPause()
-                                            ?: CapsuleRuntimeBus.updateMediaState(media.copy(isPlaying = !media.isPlaying))
-                                    },
-                                    onPrev = {
-                                        SystemActionExecutor.vibrateLight(context, settings.dynamicCards.playerControl.vibration)
-                                        CapsuleRuntimeBus.mediaTransportCallback?.skipPrevious()
-                                    },
-                                    onNext = {
-                                        SystemActionExecutor.vibrateLight(context, settings.dynamicCards.playerControl.vibration)
-                                        CapsuleRuntimeBus.mediaTransportCallback?.skipNext()
-                                    },
-                                    onSeek = { pos ->
-                                        CapsuleRuntimeBus.mediaTransportCallback?.seekTo(pos)
-                                        CapsuleRuntimeBus.updateMediaState(media.copy(positionMs = pos))
-                                    },
-                                    onOpenApp = {
-                                        CapsuleRuntimeBus.mediaTransportCallback?.openCurrentMediaApp()
-                                        onCollapse()
-                                    }
-                                )
-                            }
-
-                            CapsuleActiveSlot.CHARGING -> {
-                                ExpandedChargingCard(
-                                    battery = battery,
-                                    config = settings.dynamicCards.chargingIndicator,
-                                    onClick = {
-                                        SystemActionExecutor.executeLongPressAction(
-                                            context,
-                                            com.example.model.LongPressAction.BATTERY_SETTINGS
+                CapsuleStage.EXPANDED -> {
+                    val activePage = currentPage ?: lastRenderedPage
+                    if (activePage != null) {
+                        Column(
+                            modifier = Modifier
+                                .width(344.dp)
+                                .padding(12.dp)
+                        ) {
+                            if (pages.size > 1) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 8.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    pages.forEachIndexed { idx, _ ->
+                                        val selected = idx == safeIndex
+                                        val dotWidth by animateDpAsState(
+                                            targetValue = if (selected) 18.dp else 6.dp,
+                                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 500f),
+                                            label = "dot_width_$idx"
                                         )
-                                        onCollapse()
-                                    }
-                                )
-                            }
-
-                            CapsuleActiveSlot.PROGRESS -> {
-                                ExpandedProgressCard(
-                                    progress = progress,
-                                    config = settings.dynamicCards.progressIndicator
-                                )
-                            }
-
-                            CapsuleActiveSlot.FLASHLIGHT -> {
-                                ExpandedFlashlightCard(
-                                    isOn = flashlightOn,
-                                    level = flashlightLevel,
-                                    maxLevel = flashlightMaxLevel,
-                                    onLevelChange = { SystemActionExecutor.setFlashlightLevel(context, it) },
-                                    onToggle = { SystemActionExecutor.toggleFlashlight(context) }
-                                )
-                            }
-
-                            CapsuleActiveSlot.TIMER -> {
-                                ExpandedTimerCard(timer = timer)
-                            }
-
-                            CapsuleActiveSlot.USER_CARD -> {
-                                val card = page.userCard
-                                if (card != null) {
-                                    when (card.type) {
-                                        UserCardType.SHORTCUTS -> ExpandedShortcutsCard(
-                                            card = card,
-                                            onShortcutClick = { item ->
-                                                SystemActionExecutor.vibrateLight(context, card.vibration)
-                                                SystemActionExecutor.executeShortcut(context, item)
-                                                if (card.collapseOnClick) onCollapse()
-                                            }
+                                        val dotColor by animateColorAsState(
+                                            targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.3f),
+                                            animationSpec = tween(200),
+                                            label = "dot_color_$idx"
                                         )
-
-                                        UserCardType.SLIDER -> ExpandedSliderCard(
-                                            card = card,
-                                            value = if (card.sliderType == SliderType.VOLUME) volumeLevel else brightnessLevel,
-                                            maxValue = if (card.sliderType == SliderType.VOLUME) volumeMax else card.maxBrightness.coerceIn(50, 255),
-                                            onValueChange = { newVal ->
-                                                if (card.sliderType == SliderType.VOLUME) {
-                                                    SystemActionExecutor.setVolume(context, newVal)
-                                                } else {
-                                                    SystemActionExecutor.setBrightness(context, newVal)
+                                        Box(
+                                            modifier = Modifier
+                                                .padding(horizontal = 3.dp)
+                                                .height(4.dp)
+                                                .width(dotWidth)
+                                                .clip(CircleShape)
+                                                .background(dotColor)
+                                                .clickable {
+                                                    swipeDirection = if (idx >= safeIndex) 1 else -1
+                                                    onPageChange(idx)
                                                 }
+                                        )
+                                    }
+                                }
+                            }
+
+                            AnimatedContent(
+                                targetState = activePage,
+                                contentAlignment = Alignment.TopCenter,
+                                transitionSpec = {
+                                    val dir = swipeDirection
+                                    val enter = slideInHorizontally(
+                                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 480f)
+                                    ) { fullWidth -> (fullWidth * 0.32f * dir).toInt() } +
+                                        fadeIn(tween(190, delayMillis = 30, easing = FastOutSlowInEasing))
+                                    val exit = slideOutHorizontally(
+                                        animationSpec = tween(160, easing = FastOutLinearInEasing)
+                                    ) { fullWidth -> (-fullWidth * 0.32f * dir).toInt() } +
+                                        fadeOut(tween(120, easing = FastOutLinearInEasing))
+                                    (enter togetherWith exit).using(
+                                        SizeTransform(clip = true) { _, _ ->
+                                            spring(
+                                                dampingRatio = 0.86f,
+                                                stiffness = 480f,
+                                                visibilityThreshold = IntSize.VisibilityThreshold
+                                            )
+                                        }
+                                    )
+                                },
+                                label = "expanded_capsule_page"
+                            ) { page ->
+                                when (page.slot) {
+                                    CapsuleActiveSlot.MEDIA -> {
+                                        ExpandedPlayerCard(
+                                            media = media,
+                                            config = settings.dynamicCards.playerControl,
+                                            onPlayPause = {
+                                                SystemActionExecutor.vibrateLight(context, settings.dynamicCards.playerControl.vibration)
+                                                CapsuleRuntimeBus.mediaTransportCallback?.playPause()
+                                                    ?: CapsuleRuntimeBus.updateMediaState(media.copy(isPlaying = !media.isPlaying))
                                             },
-                                            onToggleAction = {
-                                                SystemActionExecutor.vibrateLight(context, card.vibration)
-                                                SystemActionExecutor.executeSliderToggleAction(context, card.toggleAction)
+                                            onPrev = {
+                                                SystemActionExecutor.vibrateLight(context, settings.dynamicCards.playerControl.vibration)
+                                                CapsuleRuntimeBus.mediaTransportCallback?.skipPrevious()
+                                            },
+                                            onNext = {
+                                                SystemActionExecutor.vibrateLight(context, settings.dynamicCards.playerControl.vibration)
+                                                CapsuleRuntimeBus.mediaTransportCallback?.skipNext()
+                                            },
+                                            onSeek = { pos ->
+                                                CapsuleRuntimeBus.mediaTransportCallback?.seekTo(pos)
+                                                CapsuleRuntimeBus.updateMediaState(media.copy(positionMs = pos))
+                                            },
+                                            onOpenApp = {
+                                                CapsuleRuntimeBus.mediaTransportCallback?.openCurrentMediaApp()
+                                                onCollapse()
                                             }
                                         )
+                                    }
 
-                                        UserCardType.BARCODE -> ExpandedBarcodeCard(card = card)
+                                    CapsuleActiveSlot.CHARGING -> {
+                                        ExpandedChargingCard(
+                                            battery = battery,
+                                            config = settings.dynamicCards.chargingIndicator,
+                                            onClick = {
+                                                SystemActionExecutor.executeLongPressAction(
+                                                    context,
+                                                    com.example.model.LongPressAction.BATTERY_SETTINGS
+                                                )
+                                                onCollapse()
+                                            }
+                                        )
+                                    }
+
+                                    CapsuleActiveSlot.PROGRESS -> {
+                                        ExpandedProgressCard(
+                                            progress = progress,
+                                            config = settings.dynamicCards.progressIndicator
+                                        )
+                                    }
+
+                                    CapsuleActiveSlot.FLASHLIGHT -> {
+                                        ExpandedFlashlightCard(
+                                            isOn = flashlightOn,
+                                            level = flashlightLevel,
+                                            maxLevel = flashlightMaxLevel,
+                                            onLevelChange = { SystemActionExecutor.setFlashlightLevel(context, it) },
+                                            onToggle = { SystemActionExecutor.toggleFlashlight(context) }
+                                        )
+                                    }
+
+                                    CapsuleActiveSlot.TIMER -> {
+                                        ExpandedTimerCard(timer = timer)
+                                    }
+
+                                    CapsuleActiveSlot.USER_CARD -> {
+                                        val card = page.userCard
+                                        if (card != null) {
+                                            when (card.type) {
+                                                UserCardType.SHORTCUTS -> ExpandedShortcutsCard(
+                                                    card = card,
+                                                    onShortcutClick = { item ->
+                                                        SystemActionExecutor.vibrateLight(context, card.vibration)
+                                                        SystemActionExecutor.executeShortcut(context, item)
+                                                        if (card.collapseOnClick) onCollapse()
+                                                    }
+                                                )
+
+                                                UserCardType.SLIDER -> ExpandedSliderCard(
+                                                    card = card,
+                                                    value = if (card.sliderType == SliderType.VOLUME) volumeLevel else brightnessLevel,
+                                                    maxValue = if (card.sliderType == SliderType.VOLUME) volumeMax else card.maxBrightness.coerceIn(50, 255),
+                                                    onValueChange = { newVal ->
+                                                        if (card.sliderType == SliderType.VOLUME) {
+                                                            SystemActionExecutor.setVolume(context, newVal)
+                                                        } else {
+                                                            SystemActionExecutor.setBrightness(context, newVal)
+                                                        }
+                                                    },
+                                                    onToggleAction = {
+                                                        SystemActionExecutor.vibrateLight(context, card.vibration)
+                                                        SystemActionExecutor.executeSliderToggleAction(context, card.toggleAction)
+                                                    }
+                                                )
+
+                                                UserCardType.BARCODE -> ExpandedBarcodeCard(card = card)
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            currentPage != null -> {
-                CollapsedCapsulePill(
-                    page = currentPage,
-                    settings = settings,
-                    media = media,
-                    battery = battery,
-                    progress = progress,
-                    timer = timer,
-                    flashlightOn = flashlightOn,
-                    minWidth = settings.geometry.widthDp.dp,
-                    minHeight = settings.geometry.heightDp.dp
-                )
-            }
+                CapsuleStage.COLLAPSED -> {
+                    val activePage = currentPage ?: lastRenderedPage
+                    if (activePage != null) {
+                        CollapsedCapsulePill(
+                            page = activePage,
+                            settings = settings,
+                            media = media,
+                            battery = battery,
+                            progress = progress,
+                            timer = timer,
+                            flashlightOn = flashlightOn,
+                            minWidth = settings.geometry.widthDp.dp,
+                            minHeight = settings.geometry.heightDp.dp
+                        )
+                    }
+                }
 
-            else -> {
-                // Idle camera cutout pill
-                Box(
-                    modifier = Modifier
-                        .width(settings.geometry.widthDp.dp)
-                        .height(settings.geometry.heightDp.dp)
-                )
+                CapsuleStage.IDLE -> {
+                    Box(
+                        modifier = Modifier
+                            .width(settings.geometry.widthDp.dp)
+                            .height(settings.geometry.heightDp.dp)
+                    )
+                }
             }
         }
     }
@@ -841,12 +991,21 @@ fun ExpandedPlayerCard(
                         .clickable(onClick = onPlayPause),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = if (media.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (media.isPlaying) "Pause" else "Play",
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    AnimatedContent(
+                        targetState = media.isPlaying,
+                        transitionSpec = {
+                            (fadeIn(tween(160)) + scaleIn(initialScale = 0.8f)) togetherWith
+                                (fadeOut(tween(120)) + scaleOut(targetScale = 0.8f))
+                        },
+                        label = "play_pause_icon"
+                    ) { playing ->
+                        Icon(
+                            imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (playing) "Pause" else "Play",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
                 Box(
                     modifier = Modifier
@@ -866,64 +1025,76 @@ fun ExpandedPlayerCard(
             }
         }
 
-        if (localSliderVisible) {
-            Spacer(modifier = Modifier.height(10.dp))
-            val duration = media.durationMs.coerceAtLeast(1000L)
-            val fraction = (media.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = formatDurationMs(media.positionMs),
-                    color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 11.sp
-                )
-                WavyProgressTrack(
-                    progress = fraction,
-                    activeColor = accent,
-                    trackColor = Color.White.copy(alpha = 0.22f),
-                    isAnimating = media.isPlaying,
-                    onSeekFraction = { f -> onSeek((f * duration).toLong()) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(22.dp)
-                )
-                Text(
-                    text = "-${formatDurationMs((duration - media.positionMs).coerceAtLeast(0L))}",
-                    color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 11.sp
-                )
-            }
-            if (config.showMediaApp != MediaAppDisplay.NONE) {
+        AnimatedVisibility(
+            visible = localSliderVisible,
+            enter = expandVertically(
+                animationSpec = spring(dampingRatio = 0.86f, stiffness = 460f),
+                expandFrom = Alignment.Top
+            ) + fadeIn(tween(200)),
+            exit = shrinkVertically(
+                animationSpec = spring(dampingRatio = 0.9f, stiffness = 500f),
+                shrinkTowards = Alignment.Top
+            ) + fadeOut(tween(140))
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                val duration = media.durationMs.coerceAtLeast(1000L)
+                val fraction = (media.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 2.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (config.showMediaApp == MediaAppDisplay.TEXT) {
-                        Text(
-                            text = media.appName.ifBlank { "Media Player" },
-                            color = accent,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.MusicNote,
-                            contentDescription = media.appName,
-                            tint = accent,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = media.appName.ifBlank { "Media" },
-                            color = Color.White.copy(alpha = 0.7f),
-                            fontSize = 11.sp
-                        )
+                    Text(
+                        text = formatDurationMs(media.positionMs),
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 11.sp
+                    )
+                    WavyProgressTrack(
+                        progress = fraction,
+                        activeColor = accent,
+                        trackColor = Color.White.copy(alpha = 0.22f),
+                        isAnimating = media.isPlaying,
+                        onSeekFraction = { f -> onSeek((f * duration).toLong()) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(22.dp)
+                    )
+                    Text(
+                        text = "-${formatDurationMs((duration - media.positionMs).coerceAtLeast(0L))}",
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 11.sp
+                    )
+                }
+                if (config.showMediaApp != MediaAppDisplay.NONE) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (config.showMediaApp == MediaAppDisplay.TEXT) {
+                            Text(
+                                text = media.appName.ifBlank { "Media Player" },
+                                color = accent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.MusicNote,
+                                contentDescription = media.appName,
+                                tint = accent,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = media.appName.ifBlank { "Media" },
+                                color = Color.White.copy(alpha = 0.7f),
+                                fontSize = 11.sp
+                            )
+                        }
                     }
                 }
             }
@@ -947,7 +1118,16 @@ fun WavyProgressTrack(
         animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
         label = "phase"
     )
-    val effectivePhase = if (isAnimating) phase else 0f
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = spring(dampingRatio = 0.92f, stiffness = 520f),
+        label = "wavy_progress"
+    )
+    val waveAmpDp by animateFloatAsState(
+        targetValue = if (isAnimating) 2.6f else 0f,
+        animationSpec = tween(280, easing = FastOutSlowInEasing),
+        label = "wavy_amp"
+    )
 
     Canvas(
         modifier = modifier.then(
@@ -962,8 +1142,7 @@ fun WavyProgressTrack(
         )
     ) {
         val centerY = size.height / 2f
-        val thumbX = (size.width * progress.coerceIn(0f, 1f))
-        // Track line after thumb
+        val thumbX = size.width * animatedProgress
         drawLine(
             color = trackColor,
             start = Offset(thumbX, centerY),
@@ -971,15 +1150,14 @@ fun WavyProgressTrack(
             strokeWidth = 3.dp.toPx(),
             cap = StrokeCap.Round
         )
-        // Wavy active line
         if (thumbX > 2f) {
             val path = Path()
-            val amp = 2.6.dp.toPx()
+            val amp = waveAmpDp.dp.toPx()
             val freq = 0.14f
             var x = 0f
-            path.moveTo(0f, centerY + amp * sin(effectivePhase))
+            path.moveTo(0f, centerY + amp * sin(phase))
             while (x <= thumbX) {
-                val y = centerY + amp * sin(x * freq + effectivePhase)
+                val y = centerY + amp * sin(x * freq + phase)
                 path.lineTo(x, y)
                 x += 3f
             }
@@ -989,7 +1167,6 @@ fun WavyProgressTrack(
                 style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
             )
         }
-        // Vertical pill thumb (M3 Expressive style)
         drawRoundRect(
             color = activeColor,
             topLeft = Offset((thumbX - 2.5.dp.toPx()).coerceIn(0f, size.width - 5.dp.toPx()), centerY - 8.dp.toPx()),
@@ -1154,7 +1331,12 @@ fun ExpandedFlashlightCard(
 ) {
     val accent = Color(0xFFA3C962)
     val effectiveMax = maxLevel.coerceAtLeast(1)
-    val frac = if (!isOn) 0f else (level.toFloat() / effectiveMax.toFloat()).coerceIn(0.15f, 1f)
+    val targetFrac = if (!isOn) 0f else (level.toFloat() / effectiveMax.toFloat()).coerceIn(0.15f, 1f)
+    val frac by animateFloatAsState(
+        targetValue = targetFrac,
+        animationSpec = spring(dampingRatio = 0.88f, stiffness = 620f),
+        label = "flashlight_frac"
+    )
 
     Row(
         modifier = Modifier
@@ -1331,7 +1513,12 @@ fun ExpandedSliderCard(
     val activeColor = Color(resolvePalette(card.sliderColorId).primaryArgb)
     val trackColor = Color(resolvePalette(card.sliderTrackColorId).primaryArgb).copy(alpha = 0.22f)
     val toggleColor = Color(resolvePalette(card.toggleColorId).primaryArgb)
-    val frac = (value.toFloat() / maxValue.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+    val targetFrac = (value.toFloat() / maxValue.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+    val frac by animateFloatAsState(
+        targetValue = targetFrac,
+        animationSpec = spring(dampingRatio = 0.88f, stiffness = 620f),
+        label = "slider_frac"
+    )
     val mainIcon = if (card.sliderType == SliderType.VOLUME) Icons.AutoMirrored.Rounded.VolumeUp else Icons.Rounded.Brightness6
 
     Row(
