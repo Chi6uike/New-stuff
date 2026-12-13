@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Material Capsule</string>
+    <string name="accessibility_service_description">Displays an interactive Material Capsule overlay near your camera cutout for media controls, charging status, system events, shortcuts, sliders, and quick gestures.</string>
+    <string name="notification_listener_description">Reads active media playback sessions and app progress notifications to display live Dynamic Cards inside Material Capsule.</string>
+</resources>

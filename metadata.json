@@ -1,0 +1,6 @@
+{
+  "name": "Material Capsule",
+  "description": "Dynamic Island overlay and interactive Material You capsule for media controls, system events, quick shortcuts, sliders, and barcodes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
